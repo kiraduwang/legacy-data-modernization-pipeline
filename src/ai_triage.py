@@ -8,11 +8,15 @@ Design boundary:
 """
 
 import json
+import logging
 import os
 import urllib.request
+from http.client import HTTPException
 from typing import Any, Callable
 
-ALLOWED_SEVERITIES = {"low", "medium", "high"}
+logger = logging.getLogger(__name__)
+
+ALLOWED_SEVERITIES = ("low", "medium", "high")
 REQUIRED_KEYS = {"severity", "safe_to_release", "root_cause_hypothesis", "recommended_action"}
 
 
@@ -29,6 +33,14 @@ def build_safe_prompt_payload(summary: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def is_release_blocked(summary: dict[str, Any]) -> bool:
+    """Block release on a failed reconciliation, any conflict, or an empty accepted set."""
+    counts = summary.get("counts", {})
+    has_conflicts = int(counts.get("conflict", 0)) > 0
+    has_accepted_rows = int(counts.get("accepted", 0)) > 0
+    return not summary.get("reconciled", False) or has_conflicts or not has_accepted_rows
+
+
 def validate_triage_output(result: dict[str, Any], summary: dict[str, Any]) -> dict[str, Any]:
     """Enforce strict JSON schema and hard safety invariants on any triage response."""
     if not isinstance(result, dict) or not REQUIRED_KEYS.issubset(result.keys()):
@@ -42,10 +54,8 @@ def validate_triage_output(result: dict[str, Any], summary: dict[str, Any]) -> d
     if not isinstance(result["recommended_action"], str) or not result["recommended_action"].strip():
         raise ValueError("recommended_action must be a non-empty string")
 
-    # Hard safety invariant: never allow release if reconciliation failed or conflicts exist
-    conflicts = int(summary.get("counts", {}).get("conflict", 0))
-    if (not summary.get("reconciled", False) or conflicts > 0) and result["safe_to_release"]:
-        raise ValueError("Safety violation: safe_to_release cannot be True when reconciled=False or conflicts>0")
+    if result["safe_to_release"] and is_release_blocked(summary):
+        raise ValueError("Safety violation: safe_to_release is True for a blocked batch")
 
     return {
         "severity": result["severity"],
@@ -77,6 +87,13 @@ def deterministic_triage(summary: dict[str, Any]) -> dict[str, Any]:
             "root_cause_hypothesis": f"{conflicts} conflicting rows share an ID with mismatched dates or routes.",
             "recommended_action": "Review rejects summary with upstream owner to resolve conflicting IDs before release.",
         }
+    elif int(counts.get("accepted", 0)) == 0:
+        out = {
+            "severity": "high",
+            "safe_to_release": False,
+            "root_cause_hypothesis": "No rows were accepted. The file is empty or not in the 21-byte format.",
+            "recommended_action": "Hold release and ask the upstream owner to resend the batch.",
+        }
     elif invalid > 0 or duplicates > 0:
         out = {
             "severity": "low",
@@ -104,8 +121,8 @@ def _call_anthropic_api(safe_payload: dict[str, Any], api_key: str, model: str) 
             "system": (
                 "You are a batch ETL operations triage assistant. Return ONLY valid JSON with keys: "
                 "severity (low|medium|high), safe_to_release (boolean), root_cause_hypothesis (string), "
-                "recommended_action (string). Never set safe_to_release to true if reconciled is false "
-                "or conflict count > 0."
+                "recommended_action (string). Never set safe_to_release to true if reconciled is false, "
+                "conflict count > 0, or accepted count is 0."
             ),
             "messages": [{"role": "user", "content": json.dumps(safe_payload)}],
         }
@@ -144,5 +161,9 @@ def triage_batch_summary(
     if not api_key:
         return deterministic_triage(summary)
 
-    raw = _call_anthropic_api(safe_payload, api_key=api_key, model=model)
-    return validate_triage_output(raw, summary)
+    try:
+        raw = _call_anthropic_api(safe_payload, api_key=api_key, model=model)
+        return validate_triage_output(raw, summary)
+    except (OSError, HTTPException, ValueError, KeyError) as error:
+        logger.warning("AI triage failed (%s). Using rule-based triage.", type(error).__name__)
+        return deterministic_triage(summary)

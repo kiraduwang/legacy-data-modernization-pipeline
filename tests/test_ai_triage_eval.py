@@ -4,8 +4,12 @@ Verifies PII minimization, strict JSON schema enforcement, and hard release-safe
 invariants across golden batch scenarios without requiring live API keys.
 """
 
+import io
 import json
+import os
 import unittest
+import urllib.error
+from unittest.mock import patch
 
 from src.ai_triage import (
     build_safe_prompt_payload,
@@ -59,6 +63,47 @@ class TestAITriageEvalGate(unittest.TestCase):
                 out = triage_batch_summary(summary)
                 self.assertEqual(out["severity"], expected_sev)
                 self.assertEqual(out["safe_to_release"], expected_release)
+
+    def test_batch_with_no_accepted_rows_is_never_released(self):
+        for counts in ({"accepted": 0}, {"accepted": 0, "invalid": 100}):
+            with self.subTest(counts=counts):
+                out = triage_batch_summary({"total_rows": 100, "counts": counts, "reconciled": True})
+                self.assertEqual(out["severity"], "high")
+                self.assertFalse(out["safe_to_release"])
+
+    @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"})
+    def test_live_api_answer_is_used_when_valid(self):
+        answer = {
+            "severity": "medium",
+            "safe_to_release": True,
+            "root_cause_hypothesis": "From the API.",
+            "recommended_action": "Release.",
+        }
+        with patch("urllib.request.urlopen", return_value=self._api_response(json.dumps(answer))):
+            self.assertEqual(triage_batch_summary(self._clean_summary()), answer)
+
+    @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"})
+    def test_live_api_failure_falls_back_to_rules(self):
+        failures = {
+            "offline": {"side_effect": urllib.error.URLError("offline")},
+            "not JSON": {"return_value": self._api_response("Looks fine to me.")},
+            "missing keys": {"return_value": self._api_response("{}")},
+        }
+        for name, behavior in failures.items():
+            with self.subTest(name), patch("urllib.request.urlopen", **behavior):
+                with self.assertLogs("src.ai_triage", level="WARNING"):
+                    out = triage_batch_summary(self._clean_summary())
+                self.assertEqual(out["severity"], "low")
+                self.assertTrue(out["safe_to_release"])
+
+    @staticmethod
+    def _clean_summary():
+        return {"total_rows": 100, "counts": {"accepted": 100}, "reconciled": True}
+
+    @staticmethod
+    def _api_response(text):
+        content = [{"type": "thinking", "thinking": ""}, {"type": "text", "text": text}]
+        return io.BytesIO(json.dumps({"content": content}).encode("utf-8"))
 
     def test_eval_gate_blocks_unsafe_or_malformed_llm_outputs(self):
         conflict_summary = {
