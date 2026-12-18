@@ -6,27 +6,16 @@ read-only AI triage check, and builds an HTML Batch Audit Report.
 """
 
 import argparse
-import io
 import json
 import webbrowser
 from pathlib import Path
 
 from scripts.build_audit_report import build_report_html
-from scripts.generate_sample_batch import serialize_cases
+from scripts.local_s3 import LocalS3
 from src.ai_triage import triage_batch_summary
 from src.lambda_handler import handler
-from verify_migration import build_synthetic_cases, main as run_core_verification, require
-
-
-class _LocalDemoS3:
-    def __init__(self, initial: dict):
-        self.objects = dict(initial)
-
-    def get_object(self, Bucket, Key):
-        return {"Body": io.BytesIO(self.objects[(Bucket, Key)])}
-
-    def put_object(self, Bucket, Key, Body, ContentType=None):
-        self.objects[(Bucket, Key)] = Body
+from src.synthetic_batch import build_synthetic_cases, serialize_cases
+from verify_migration import main as run_core_verification, require
 
 
 def main() -> None:
@@ -43,7 +32,7 @@ def main() -> None:
 
     print("\n=== Step 2/4: Simulated AWS S3 -> Lambda Flow (Idempotency Check) ===")
     payload = serialize_cases(build_synthetic_cases())
-    s3 = _LocalDemoS3({("local-demo-bucket", "incoming/sample_batch.txt"): payload})
+    s3 = LocalS3({("local-demo-bucket", "incoming/sample_batch.txt"): payload})
     event = {
         "Records": [
             {"s3": {"bucket": {"name": "local-demo-bucket"}, "object": {"key": "incoming/sample_batch.txt"}}}

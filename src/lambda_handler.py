@@ -12,7 +12,7 @@ from contextlib import closing
 from typing import Any
 from urllib.parse import unquote_plus
 
-from verify_migration import migrate, reconciles
+from src.migration import migrate, reconciles
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)

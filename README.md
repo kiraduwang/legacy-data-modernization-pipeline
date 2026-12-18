@@ -35,13 +35,16 @@ python3 -m unittest discover -s tests -v
 ```text
 legacy-data-modernization-pipeline/
 ├── demo.py                      # One-command local demo + HTML audit report
-├── verify_migration.py          # Core 21-byte parser, SQLite rules, and SQL EXCEPT check
+├── verify_migration.py          # Local checks: counts, reversed input, and 4 injected faults
 ├── template.yaml                # Hardened Free-Tier AWS SAM stack (S3 -> Lambda -> CloudWatch)
 ├── src/
+│   ├── migration.py             # Core 21-byte parser, SQLite rules, and SQL EXCEPT check
+│   ├── synthetic_batch.py       # 10,000-row test batch and fault injection
 │   ├── lambda_handler.py        # AWS Lambda entry point (incoming/ -> processed/ & rejects/)
 │   ├── ai_triage.py             # Read-only AI reject triage (PII-free, schema-gated, offline fallback)
 │   └── mcp_server.py            # Hardened read-only MCP server over stdio (JSON-RPC 2.0)
 ├── scripts/
+│   ├── local_s3.py              # In-memory S3 stand-in for the demo and tests
 │   ├── generate_sample_batch.py # Writes a 10,000-row sample_batch.txt for live S3 uploads
 │   └── build_audit_report.py    # Builds reports/batch_audit_report.html
 ├── tests/

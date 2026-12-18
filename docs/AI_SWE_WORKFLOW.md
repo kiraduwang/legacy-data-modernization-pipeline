@@ -3,7 +3,7 @@
 This project uses AI in two deliberate, bounded ways without putting an LLM in charge of deterministic data integrity:
 
 ## 1. Runtime Boundary (Data Plane vs. AI Triage Plane)
-- **Deterministic data plane (`verify_migration.py`, `src/lambda_handler.py`):** Parsing 21-byte fixed-width records, leap-day validation, conflict/duplicate isolation, and bidirectional `SQL EXCEPT` reconciliation are 100% deterministic Python and SQL. No LLM ever touches raw records or `processed/*.csv`.
+- **Deterministic data plane (`src/migration.py`, `src/lambda_handler.py`):** Parsing 21-byte fixed-width records, leap-day validation, conflict/duplicate isolation, and bidirectional `SQL EXCEPT` reconciliation are 100% deterministic Python and SQL. No LLM ever touches raw records or `processed/*.csv`.
 - **Read-only AI triage plane (`src/ai_triage.py`):** Runs *after* reconciliation on aggregate counts and reject line numbers only (zero raw records or bucket names leave the boundary). Responses must pass strict JSON schema validation and hard safety invariants (an LLM can never mark `safe_to_release: true` if `reconciled` is `false` or `conflict > 0`). When offline or in CI, it falls back cleanly to deterministic rule-based triage.
 
 ## 2. AI-Assisted SDLC (Spec -> Contract Tests -> Eval Gate -> Human Approval)

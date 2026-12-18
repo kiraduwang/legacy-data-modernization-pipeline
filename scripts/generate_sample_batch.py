@@ -6,12 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from verify_migration import build_synthetic_cases  # noqa: E402
-
-
-def serialize_cases(cases: list[bytes]) -> bytes:
-    """Ensure every line is newline-terminated when written to a flat batch file."""
-    return b"".join(row if row.endswith(b"\n") else row + b"\n" for row in cases)
+from src.synthetic_batch import build_synthetic_cases, serialize_cases  # noqa: E402
 
 
 def main() -> None:

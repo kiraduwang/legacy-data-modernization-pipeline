@@ -13,7 +13,7 @@ Never rename, weaken, or alter any of the following:
    - `10000` total rows: `accepted: 9993`, `invalid: 4`, `conflict: 2`, `duplicate: 1`
    - Must keep reversed-input determinism and all 4 fault-injection checks (`DELETE`, mutated `route`, substituted `id`, `INSERT`) caught by bidirectional `SQL EXCEPT`.
 4. **Deterministic Data Plane vs. Read-Only AI/MCP Plane:**
-   - NEVER put an LLM in `verify_migration.py` or `src/lambda_handler.py`.
+   - NEVER put an LLM in `src/migration.py`, `verify_migration.py`, or `src/lambda_handler.py`.
    - Keep `src/ai_triage.py` strictly read-only, PII-free (zero raw records/bucket names in LLM payload), schema-validated, with `safe_to_release` blocked whenever `reconciled=False` or `conflict > 0`.
    - Keep `src/mcp_server.py` strictly read-only (only `run_batch_audit` and `check_reconciliation_faults`, zero write/shell tools, 64 KB RPC cap).
 5. **AWS Free-Tier & Hardening (`template.yaml` + `src/lambda_handler.py`):**

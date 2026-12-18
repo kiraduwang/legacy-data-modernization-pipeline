@@ -11,7 +11,8 @@ import sys
 from typing import Any
 
 from src.ai_triage import deterministic_triage
-from verify_migration import build_synthetic_cases, migrate, reconciles
+from src.migration import migrate, reconciles
+from src.synthetic_batch import build_synthetic_cases, detect_faults
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "legacy-data-modernization-mcp", "version": "1.0.0"}
@@ -55,19 +56,7 @@ def _run_batch_audit() -> dict[str, Any]:
 
 def _check_reconciliation_faults() -> dict[str, Any]:
     db, _, _ = migrate(build_synthetic_cases())
-    faults = {
-        "deletion": "DELETE FROM exported WHERE id='00000000'",
-        "mutated_route": "UPDATE exported SET route='55555' WHERE id='00000000'",
-        "substituted_id": "UPDATE exported SET id='99999999' WHERE id='00000000'",
-        "extra_record": "INSERT INTO exported VALUES('88888888','2024-02-29','00001')",
-    }
-    results = {}
-    for label, sql in faults.items():
-        db.execute("SAVEPOINT fault")
-        db.execute(sql)
-        results[label] = not reconciles(db)
-        db.execute("ROLLBACK TO fault")
-        db.execute("RELEASE fault")
+    results = detect_faults(db)
     db.close()
     return {"all_faults_caught": all(results.values()), "fault_checks": results}
 

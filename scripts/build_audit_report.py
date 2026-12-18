@@ -10,7 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from verify_migration import build_synthetic_cases, migrate, reconciles  # noqa: E402
+from src.migration import migrate, reconciles  # noqa: E402
+from src.synthetic_batch import build_synthetic_cases  # noqa: E402
 
 
 def build_report_html() -> str:

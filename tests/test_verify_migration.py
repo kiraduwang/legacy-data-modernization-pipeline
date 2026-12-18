@@ -1,6 +1,7 @@
 import unittest
 
-from verify_migration import build_synthetic_cases, migrate, reconciles
+from src.migration import migrate, reconciles
+from src.synthetic_batch import build_synthetic_cases, detect_faults
 
 
 class TestVerifyMigration(unittest.TestCase):
@@ -38,19 +39,11 @@ class TestVerifyMigration(unittest.TestCase):
 
     def test_fault_injection_detected(self):
         db, _, _ = self.migrate(self.cases)
-        faults = [
-            "DELETE FROM exported WHERE id='00000000'",
-            "UPDATE exported SET route='55555' WHERE id='00000000'",
-            "UPDATE exported SET id='99999999' WHERE id='00000000'",
-            "INSERT INTO exported VALUES('88888888','2024-02-29','00001')",
-        ]
-        for sql in faults:
-            with self.subTest(fault=sql):
-                db.execute("SAVEPOINT fault")
-                db.execute(sql)
-                self.assertFalse(reconciles(db))
-                db.execute("ROLLBACK TO fault")
-                db.execute("RELEASE fault")
+        self.assertEqual(
+            detect_faults(db),
+            {"deletion": True, "mutated_route": True, "substituted_id": True, "extra_record": True},
+        )
+        self.assertTrue(reconciles(db), "Faults must be undone after the check")
 
 
 if __name__ == "__main__":

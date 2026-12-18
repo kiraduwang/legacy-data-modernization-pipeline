@@ -1,22 +1,10 @@
-import io
 import json
 import unittest
 from unittest.mock import patch
 
-from scripts.generate_sample_batch import serialize_cases
+from scripts.local_s3 import LocalS3
 from src.lambda_handler import handler
-from verify_migration import build_synthetic_cases
-
-
-class FakeS3Client:
-    def __init__(self, initial_objects=None):
-        self.objects = dict(initial_objects or {})
-
-    def get_object(self, Bucket, Key):
-        return {"Body": io.BytesIO(self.objects[(Bucket, Key)])}
-
-    def put_object(self, Bucket, Key, Body, ContentType=None):
-        self.objects[(Bucket, Key)] = Body
+from src.synthetic_batch import build_synthetic_cases, serialize_cases
 
 
 class TestLambdaHandler(unittest.TestCase):
@@ -34,7 +22,7 @@ class TestLambdaHandler(unittest.TestCase):
 
     def test_processes_incoming_batch_and_is_idempotent(self):
         payload = serialize_cases(build_synthetic_cases())
-        fake_s3 = FakeS3Client({("demo-bucket", "incoming/sample_batch.txt"): payload})
+        fake_s3 = LocalS3({("demo-bucket", "incoming/sample_batch.txt"): payload})
         event = self._event("demo-bucket", "incoming/sample_batch.txt")
 
         first = handler(event, s3_client=fake_s3)
@@ -54,13 +42,13 @@ class TestLambdaHandler(unittest.TestCase):
         self.assertEqual(len(summary["rejects"]), 7)
 
     def test_refuses_non_incoming_prefix(self):
-        fake_s3 = FakeS3Client({("demo-bucket", "processed/loop.csv"): b"bad"})
+        fake_s3 = LocalS3({("demo-bucket", "processed/loop.csv"): b"bad"})
         with self.assertRaises(ValueError):
             handler(self._event("demo-bucket", "processed/loop.csv"), s3_client=fake_s3)
 
     def test_fails_loud_when_reconciliation_fails(self):
         payload = b"000000012024022900001\r\n"
-        fake_s3 = FakeS3Client({("demo-bucket", "incoming/one.txt"): payload})
+        fake_s3 = LocalS3({("demo-bucket", "incoming/one.txt"): payload})
         with patch("src.lambda_handler.reconciles", return_value=False):
             with self.assertRaises(RuntimeError):
                 handler(self._event("demo-bucket", "incoming/one.txt"), s3_client=fake_s3)
