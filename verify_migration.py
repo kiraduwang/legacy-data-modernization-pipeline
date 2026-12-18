@@ -10,6 +10,12 @@ import sqlite3
 from typing import Iterable
 
 
+def require(condition: bool, message: str) -> None:
+    """Raise if a check fails. Unlike assert, this still runs under python -O."""
+    if not condition:
+        raise RuntimeError(message)
+
+
 def migrate(rows: Iterable[bytes]) -> tuple[sqlite3.Connection, dict[str, int], str]:
     """Parse 21-byte fixed-width ASCII rows into SQLite, isolate rejects, and export CSV."""
     rows_list = list(rows)
@@ -65,7 +71,7 @@ def migrate(rows: Iterable[bytes]) -> tuple[sqlite3.Connection, dict[str, int], 
 
     counts = dict(db.execute("SELECT reason, COUNT(*) FROM rejects GROUP BY reason"))
     counts["accepted"] = db.execute("SELECT COUNT(*) FROM exported").fetchone()[0]
-    assert sum(counts.values()) == len(rows_list), "Row accounting mismatch"
+    require(sum(counts.values()) == len(rows_list), "Row accounting mismatch")
     return db, counts, buf.getvalue()
 
 
@@ -93,17 +99,19 @@ def build_synthetic_cases() -> list[bytes]:
 def main() -> None:
     cases = build_synthetic_cases()
     db, counts, data = migrate(cases)
-    assert counts == {"invalid": 4, "conflict": 2, "duplicate": 1, "accepted": 9993}
-    assert reconciles(db)
+    expected_counts = {"invalid": 4, "conflict": 2, "duplicate": 1, "accepted": 9993}
+    require(counts == expected_counts, f"Unexpected counts: {counts}")
+    require(reconciles(db), "Accepted and exported rows do not match")
     print("10000 synthetic rows:", counts)
 
     expected = [(f"{i:08}", "2024-02-29", f"{i:05}") for i in range(9994) if i != 1]
-    assert list(db.execute("SELECT * FROM exported ORDER BY id")) == expected
+    exported = list(db.execute("SELECT * FROM exported ORDER BY id"))
+    require(exported == expected, "Exported rows differ from the expected rows")
     print("PASS: Independent expected rows, leading zeros, leap day, CSV round trip")
 
     replay_db, _, replay_data = migrate(list(reversed(cases)))
     replay_db.close()
-    assert replay_data == data
+    require(replay_data == data, "Reversed input changed the export")
     print("PASS: Same accepted output after reordered local replay")
 
     faults = [
@@ -115,7 +123,7 @@ def main() -> None:
     for fault in faults:
         db.execute("SAVEPOINT fault")
         db.execute(fault)
-        assert not reconciles(db)
+        require(not reconciles(db), f"Fault not detected: {fault}")
         db.execute("ROLLBACK TO fault")
         db.execute("RELEASE fault")
     db.close()

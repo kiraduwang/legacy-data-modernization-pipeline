@@ -15,7 +15,7 @@ from scripts.build_audit_report import build_report_html
 from scripts.generate_sample_batch import serialize_cases
 from src.ai_triage import triage_batch_summary
 from src.lambda_handler import handler
-from verify_migration import build_synthetic_cases, main as run_core_verification
+from verify_migration import build_synthetic_cases, main as run_core_verification, require
 
 
 class _LocalDemoS3:
@@ -51,7 +51,7 @@ def main() -> None:
     }
     first = handler(event, s3_client=s3)["results"][0]
     second = handler(event, s3_client=s3)["results"][0]
-    assert first["processed_key"] == second["processed_key"]
+    require(first["processed_key"] == second["processed_key"], "Replay changed the output key")
     print(f"Processed CSV key:  {first['processed_key']}")
     print(f"Audit JSON key:     {first['summary_key']}")
     print("Idempotent replay:  PASS (identical output key on duplicate S3 trigger)")

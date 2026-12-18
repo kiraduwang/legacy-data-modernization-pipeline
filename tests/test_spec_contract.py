@@ -36,6 +36,14 @@ class TestSpecContract(unittest.TestCase):
         self.assertIn("PASS: Same accepted output after reordered local replay", out)
         self.assertIn("PASS: Detected deletion, changed field, substituted ID and extra record", out)
 
+    def test_failed_checks_still_fail_with_assertions_disabled(self):
+        sabotage = "import verify_migration as v; v.reconciles = lambda db: True; v.main()"
+        proc = subprocess.run(
+            [sys.executable, "-O", "-c", sabotage], cwd=ROOT, capture_output=True, text=True
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("Fault not detected", proc.stderr)
+
     def test_s3_prefixes_prevent_infinite_loop(self):
         self.assertEqual(INCOMING_PREFIX, "incoming/")
         self.assertEqual(PROCESSED_PREFIX, "processed/")
