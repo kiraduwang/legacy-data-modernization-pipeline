@@ -17,7 +17,7 @@ python3 -m unittest discover -s tests -v
    ```
 3. Generate and upload a 10,000-row test batch twice (to prove idempotency):
    ```bash
-   python3 scripts/generate_sample_batch.py
+   python3 -m scripts.generate_sample_batch
    aws s3 cp sample_batch.txt s3://<BucketName>/incoming/sample_batch.txt --profile usps-demo
    aws s3 cp sample_batch.txt s3://<BucketName>/incoming/sample_batch.txt --profile usps-demo
    ```
