@@ -37,32 +37,36 @@ def validate_incoming_key(key: str) -> None:
         raise ValueError(f"Refusing unsafe key path: {key}")
 
 
-def process_s3_object(bucket: str, key: str, s3_client: Any) -> dict[str, Any]:
-    """Read one incoming batch file, validate/reconcile in memory, and write outputs."""
+def _read_batch(bucket: str, key: str, s3_client: Any) -> bytes:
     validate_incoming_key(key)
-
-    obj = s3_client.get_object(Bucket=bucket, Key=key)
-    raw_bytes: bytes = obj["Body"].read(MAX_INPUT_BYTES + 1)
+    body = s3_client.get_object(Bucket=bucket, Key=key)["Body"]
+    raw_bytes = body.read(MAX_INPUT_BYTES + 1)
     if len(raw_bytes) > MAX_INPUT_BYTES:
         raise ValueError(f"Input file exceeds {MAX_INPUT_BYTES} byte safety limit: {key}")
+    return raw_bytes
 
-    input_sha256 = hashlib.sha256(raw_bytes).hexdigest()
-    digest = input_sha256[:16]
-    rows = raw_bytes.splitlines(keepends=True)
 
+def _migrate_batch(rows: list[bytes], key: str) -> tuple[dict[str, int], list[dict], bytes]:
+    """Return counts, reject details, and CSV bytes for a batch that reconciles."""
     db, counts, csv_data = migrate(rows)
     with closing(db):
         if not reconciles(db):
             raise RuntimeError(f"Bidirectional SQL EXCEPT reconciliation failed for {key}")
-
-        reject_rows = [
+        rejects = [
             {"line": line, "reason": reason}
             for line, reason in db.execute("SELECT line, reason FROM rejects ORDER BY line")
         ]
+    return counts, rejects, csv_data.encode("utf-8")
 
-    csv_bytes = csv_data.encode("utf-8")
-    output_csv_sha256 = hashlib.sha256(csv_bytes).hexdigest()
 
+def process_s3_object(bucket: str, key: str, s3_client: Any) -> dict[str, Any]:
+    """Read one incoming batch file, validate/reconcile in memory, and write outputs."""
+    raw_bytes = _read_batch(bucket, key, s3_client)
+    rows = raw_bytes.splitlines(keepends=True)
+    counts, rejects, csv_bytes = _migrate_batch(rows, key)
+
+    input_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+    digest = input_sha256[:16]
     processed_key = f"{PROCESSED_PREFIX}{digest}.csv"
     summary_key = f"{REJECTS_PREFIX}{digest}_summary.json"
 
@@ -70,12 +74,12 @@ def process_s3_object(bucket: str, key: str, s3_client: Any) -> dict[str, Any]:
         "source_bucket": bucket,
         "source_key": key,
         "input_sha256": input_sha256,
-        "output_csv_sha256": output_csv_sha256,
+        "output_csv_sha256": hashlib.sha256(csv_bytes).hexdigest(),
         "total_rows": len(rows),
         "counts": counts,
         "reconciled": True,
         "processed_key": processed_key,
-        "rejects": reject_rows,
+        "rejects": rejects,
     }
 
     s3_client.put_object(

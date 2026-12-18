@@ -24,18 +24,27 @@ INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 
+READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True}
+NO_ARGUMENTS = {"type": "object", "properties": {}, "additionalProperties": False}
+
 TOOLS = [
     {
         "name": "run_batch_audit",
-        "description": "Run the 10,000-row synthetic batch audit and return counts, reconciliation status, and read-only triage.",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
+        "description": (
+            "Run the 10,000-row synthetic batch audit and return counts, "
+            "reconciliation status, and read-only triage."
+        ),
+        "inputSchema": NO_ARGUMENTS,
+        "annotations": READ_ONLY,
     },
     {
         "name": "check_reconciliation_faults",
-        "description": "Verify bidirectional SQL EXCEPT catches all 4 injected faults (deletion, mutated route, swapped ID, extra row).",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
+        "description": (
+            "Verify bidirectional SQL EXCEPT catches all 4 injected faults "
+            "(deletion, mutated route, swapped ID, extra row)."
+        ),
+        "inputSchema": NO_ARGUMENTS,
+        "annotations": READ_ONLY,
     },
 ]
 
@@ -45,13 +54,8 @@ def _run_batch_audit() -> dict[str, Any]:
     db, counts, _ = migrate(cases)
     is_reconciled = reconciles(db)
     db.close()
-    summary = {"total_rows": len(cases), "counts": counts, "reconciled": is_reconciled, "rejects": []}
-    return {
-        "total_rows": len(cases),
-        "counts": counts,
-        "reconciled": is_reconciled,
-        "triage": deterministic_triage(summary),
-    }
+    summary = {"total_rows": len(cases), "counts": counts, "reconciled": is_reconciled}
+    return {**summary, "triage": deterministic_triage(summary)}
 
 
 def _check_reconciliation_faults() -> dict[str, Any]:

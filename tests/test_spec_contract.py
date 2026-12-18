@@ -34,10 +34,16 @@ class TestSpecContract(unittest.TestCase):
         self.assertIn("'conflict': 2", out)
         self.assertIn("'duplicate': 1", out)
         self.assertIn("PASS: Same accepted output after reordered local replay", out)
-        self.assertIn("PASS: Detected deletion, changed field, substituted ID and extra record", out)
+        self.assertIn(
+            "PASS: Detected deletion, changed field, substituted ID and extra record", out
+        )
 
     def test_failed_checks_still_fail_with_assertions_disabled(self):
-        sabotage = "import src.synthetic_batch as s, verify_migration as v; s.reconciles = lambda db: True; v.main()"
+        sabotage = (
+            "import src.synthetic_batch as batch, verify_migration as verify;"
+            "batch.reconciles = lambda db: True;"
+            "verify.main()"
+        )
         proc = subprocess.run(
             [sys.executable, "-O", "-c", sabotage], cwd=ROOT, capture_output=True, text=True
         )

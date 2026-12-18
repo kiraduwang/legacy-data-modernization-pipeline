@@ -13,7 +13,7 @@ FAULTS = {
 
 
 def build_synthetic_cases() -> list[bytes]:
-    """Return the 10,000-row synthetic batch covering valid, duplicate, conflict, and invalid cases."""
+    """Return 10,000 rows covering valid, duplicate, conflict, and invalid cases."""
     base = [f"{i:08}20240229{i:05}\r\n".encode() for i in range(9994)]
     return base + [
         base[0],

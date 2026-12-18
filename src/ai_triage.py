@@ -3,7 +3,7 @@
 Design boundary:
 - Core ETL and SQL EXCEPT reconciliation stay 100% deterministic.
 - This module is strictly read-only and NEVER mutates processed data.
-- Outbound LLM payloads include ONLY aggregate counts and reject line metadata (zero raw records/PII).
+- Outbound LLM payloads include ONLY aggregate counts and reject line metadata (no raw records).
 - Calls the Anthropic Messages API via stdlib urllib only when ANTHROPIC_API_KEY is explicitly set.
 """
 
@@ -49,11 +49,9 @@ def validate_triage_output(result: dict[str, Any], summary: dict[str, Any]) -> d
         raise ValueError(f"Invalid severity: {result['severity']}")
     if not isinstance(result["safe_to_release"], bool):
         raise ValueError("safe_to_release must be a boolean")
-    if not isinstance(result["root_cause_hypothesis"], str) or not result["root_cause_hypothesis"].strip():
-        raise ValueError("root_cause_hypothesis must be a non-empty string")
-    if not isinstance(result["recommended_action"], str) or not result["recommended_action"].strip():
-        raise ValueError("recommended_action must be a non-empty string")
-
+    for field in ("root_cause_hypothesis", "recommended_action"):
+        if not isinstance(result[field], str) or not result[field].strip():
+            raise ValueError(f"{field} must be a non-empty string")
     if result["safe_to_release"] and is_release_blocked(summary):
         raise ValueError("Safety violation: safe_to_release is True for a blocked batch")
 
@@ -65,50 +63,56 @@ def validate_triage_output(result: dict[str, Any], summary: dict[str, Any]) -> d
     }
 
 
+def _triage(severity: str, safe_to_release: bool, cause: str, action: str) -> dict[str, Any]:
+    return {
+        "severity": severity,
+        "safe_to_release": safe_to_release,
+        "root_cause_hypothesis": cause,
+        "recommended_action": action,
+    }
+
+
 def deterministic_triage(summary: dict[str, Any]) -> dict[str, Any]:
     """Offline rule-based triage used when no API key is configured or as a fallback."""
     counts = summary.get("counts", {})
-    reconciled = bool(summary.get("reconciled", False))
-    conflicts = int(counts.get("conflict", 0))
-    invalid = int(counts.get("invalid", 0))
-    duplicates = int(counts.get("duplicate", 0))
+    accepted, conflicts, invalid, duplicates = (
+        int(counts.get(name, 0)) for name in ("accepted", "conflict", "invalid", "duplicate")
+    )
 
-    if not reconciled:
-        out = {
-            "severity": "high",
-            "safe_to_release": False,
-            "root_cause_hypothesis": "Post-export SQL EXCEPT mismatch detected between accepted and exported tables.",
-            "recommended_action": "Hold release, inspect CloudWatch logs, and replay batch locally with verify_migration.py.",
-        }
-    elif conflicts > 0:
-        out = {
-            "severity": "medium",
-            "safe_to_release": False,
-            "root_cause_hypothesis": f"{conflicts} conflicting rows share an ID with mismatched dates or routes.",
-            "recommended_action": "Review rejects summary with upstream owner to resolve conflicting IDs before release.",
-        }
-    elif int(counts.get("accepted", 0)) == 0:
-        out = {
-            "severity": "high",
-            "safe_to_release": False,
-            "root_cause_hypothesis": "No rows were accepted. The file is empty or not in the 21-byte format.",
-            "recommended_action": "Hold release and ask the upstream owner to resend the batch.",
-        }
-    elif invalid > 0 or duplicates > 0:
-        out = {
-            "severity": "low",
-            "safe_to_release": True,
-            "root_cause_hypothesis": f"Isolated {invalid} invalid and {duplicates} duplicate rows; accepted set reconciled cleanly.",
-            "recommended_action": "Release processed CSV and notify upstream team of malformed or repeated source lines.",
-        }
-    else:
-        out = {
-            "severity": "low",
-            "safe_to_release": True,
-            "root_cause_hypothesis": "All rows parsed cleanly with zero rejects and full SQL EXCEPT reconciliation.",
-            "recommended_action": "Proceed with downstream load.",
-        }
-    return validate_triage_output(out, summary)
+    if not summary.get("reconciled", False):
+        return _triage(
+            "high",
+            False,
+            "Post-export SQL EXCEPT mismatch detected between accepted and exported tables.",
+            "Hold release, inspect CloudWatch logs, and replay the batch locally.",
+        )
+    if conflicts > 0:
+        return _triage(
+            "medium",
+            False,
+            f"{conflicts} conflicting rows share an ID with mismatched dates or routes.",
+            "Review rejects summary with upstream owner to resolve conflicting IDs before release.",
+        )
+    if accepted == 0:
+        return _triage(
+            "high",
+            False,
+            "No rows were accepted. The file is empty or not in the 21-byte format.",
+            "Hold release and ask the upstream owner to resend the batch.",
+        )
+    if invalid > 0 or duplicates > 0:
+        return _triage(
+            "low",
+            True,
+            f"Isolated {invalid} invalid and {duplicates} duplicate rows; the rest reconciled.",
+            "Release processed CSV and notify upstream team of the rejected source lines.",
+        )
+    return _triage(
+        "low",
+        True,
+        "All rows parsed cleanly with zero rejects and full SQL EXCEPT reconciliation.",
+        "Proceed with downstream load.",
+    )
 
 
 def _call_anthropic_api(safe_payload: dict[str, Any], api_key: str, model: str) -> dict[str, Any]:
@@ -119,10 +123,11 @@ def _call_anthropic_api(safe_payload: dict[str, Any], api_key: str, model: str) 
             "max_tokens": 4000,
             "output_config": {"effort": "low"},
             "system": (
-                "You are a batch ETL operations triage assistant. Return ONLY valid JSON with keys: "
-                "severity (low|medium|high), safe_to_release (boolean), root_cause_hypothesis (string), "
-                "recommended_action (string). Never set safe_to_release to true if reconciled is false, "
-                "conflict count > 0, or accepted count is 0."
+                "You are a batch ETL operations triage assistant. Return ONLY valid JSON with "
+                "keys: severity (low|medium|high), safe_to_release (boolean), "
+                "root_cause_hypothesis (string), recommended_action (string). Never set "
+                "safe_to_release to true if reconciled is false, conflict count > 0, or "
+                "accepted count is 0."
             ),
             "messages": [{"role": "user", "content": json.dumps(safe_payload)}],
         }

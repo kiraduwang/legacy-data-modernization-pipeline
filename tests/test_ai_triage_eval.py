@@ -36,30 +36,20 @@ class TestAITriageEvalGate(unittest.TestCase):
         self.assertEqual(payload["counts"]["accepted"], 9993)
 
     def test_golden_scenarios_deterministic_triage(self):
+        mixed = {"accepted": 9993, "invalid": 4, "conflict": 2, "duplicate": 1}
         cases = [
-            (
-                {"total_rows": 100, "counts": {"accepted": 100}, "reconciled": True, "rejects": []},
-                "low",
-                True,
-            ),
-            (
-                {"total_rows": 100, "counts": {"accepted": 98, "invalid": 1, "duplicate": 1}, "reconciled": True, "rejects": []},
-                "low",
-                True,
-            ),
-            (
-                {"total_rows": 10000, "counts": {"accepted": 9993, "invalid": 4, "conflict": 2, "duplicate": 1}, "reconciled": True, "rejects": []},
-                "medium",
-                False,
-            ),
-            (
-                {"total_rows": 100, "counts": {"accepted": 100}, "reconciled": False, "rejects": []},
-                "high",
-                False,
-            ),
+            ({"accepted": 100}, True, "low", True),
+            ({"accepted": 98, "invalid": 1, "duplicate": 1}, True, "low", True),
+            (mixed, True, "medium", False),
+            ({"accepted": 100}, False, "high", False),
         ]
-        for summary, expected_sev, expected_release in cases:
-            with self.subTest(expected_sev=expected_sev, expected_release=expected_release):
+        for counts, reconciled, expected_sev, expected_release in cases:
+            summary = {
+                "total_rows": sum(counts.values()),
+                "counts": counts,
+                "reconciled": reconciled,
+            }
+            with self.subTest(counts=counts, reconciled=reconciled):
                 out = triage_batch_summary(summary)
                 self.assertEqual(out["severity"], expected_sev)
                 self.assertEqual(out["safe_to_release"], expected_release)
@@ -67,7 +57,8 @@ class TestAITriageEvalGate(unittest.TestCase):
     def test_batch_with_no_accepted_rows_is_never_released(self):
         for counts in ({"accepted": 0}, {"accepted": 0, "invalid": 100}):
             with self.subTest(counts=counts):
-                out = triage_batch_summary({"total_rows": 100, "counts": counts, "reconciled": True})
+                summary = {"total_rows": 100, "counts": counts, "reconciled": True}
+                out = triage_batch_summary(summary)
                 self.assertEqual(out["severity"], "high")
                 self.assertFalse(out["safe_to_release"])
 
@@ -113,33 +104,33 @@ class TestAITriageEvalGate(unittest.TestCase):
             "rejects": [{"line": 9996, "reason": "conflict"}],
         }
         # Hallucinated safe_to_release=True despite conflicts must be blocked
-        unsafe_llm = lambda _: {
+        unsafe_answer = {
             "severity": "low",
             "safe_to_release": True,
             "root_cause_hypothesis": "Looks fine.",
             "recommended_action": "Ship it.",
         }
         with self.assertRaises(ValueError):
-            triage_batch_summary(conflict_summary, llm_fn=unsafe_llm)
+            triage_batch_summary(conflict_summary, llm_fn=lambda _: unsafe_answer)
 
         # Hallucinated severity value must be blocked
-        bad_schema_llm = lambda _: {
+        bad_schema_answer = {
             "severity": "critical_urgent",
             "safe_to_release": False,
             "root_cause_hypothesis": "Conflicts found.",
             "recommended_action": "Hold batch.",
         }
         with self.assertRaises(ValueError):
-            triage_batch_summary(conflict_summary, llm_fn=bad_schema_llm)
+            triage_batch_summary(conflict_summary, llm_fn=lambda _: bad_schema_answer)
 
         # Valid bounded LLM response passes schema + safety gate
-        good_llm = lambda _: {
+        good_answer = {
             "severity": "medium",
             "safe_to_release": False,
             "root_cause_hypothesis": "Two rows share an ID with conflicting route codes.",
             "recommended_action": "Hold release and verify upstream ID 00000001.",
         }
-        valid = triage_batch_summary(conflict_summary, llm_fn=good_llm)
+        valid = triage_batch_summary(conflict_summary, llm_fn=lambda _: good_answer)
         self.assertEqual(valid["severity"], "medium")
         self.assertFalse(valid["safe_to_release"])
 
