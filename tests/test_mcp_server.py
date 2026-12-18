@@ -48,6 +48,24 @@ class TestMCPServer(unittest.TestCase):
         huge = handle_rpc_line("x" * (MAX_RPC_BYTES + 10))
         self.assertEqual(huge["error"]["code"], -32600)
 
+    def test_malformed_requests_return_errors_instead_of_crashing(self):
+        cases = {
+            "{": -32700,
+            "[" * 60_000: -32700,
+            "[]": -32600,
+            "5": -32600,
+            "{}": -32600,
+            '{"id": 1, "method": "tools/call", "params": [1]}': -32602,
+        }
+        for line, code in cases.items():
+            with self.subTest(line=line[:60]):
+                self.assertEqual(handle_rpc_line(line)["error"]["code"], code)
+
+    def test_ping_is_answered_and_notifications_are_not(self):
+        self.assertEqual(handle_rpc_line('{"id": 1, "method": "ping"}')["result"], {})
+        for method in ("notifications/initialized", "notifications/cancelled"):
+            self.assertIsNone(handle_rpc_line(json.dumps({"method": method})))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,12 @@ PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "legacy-data-modernization-mcp", "version": "1.0.0"}
 MAX_RPC_BYTES = 64 * 1024
 
+# JSON-RPC 2.0 error codes
+PARSE_ERROR = -32700
+INVALID_REQUEST = -32600
+METHOD_NOT_FOUND = -32601
+INVALID_PARAMS = -32602
+
 TOOLS = [
     {
         "name": "run_batch_audit",
@@ -66,48 +72,60 @@ def _check_reconciliation_faults() -> dict[str, Any]:
     return {"all_faults_caught": all(results.values()), "fault_checks": results}
 
 
+def _result(req_id: Any, result: dict[str, Any]) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": req_id, "result": result}
+
+
+def _error(req_id: Any, code: int, message: str) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
+
+
+def _call_tool(req_id: Any, name: Any) -> dict[str, Any]:
+    if name == "run_batch_audit":
+        payload = _run_batch_audit()
+    elif name == "check_reconciliation_faults":
+        payload = _check_reconciliation_faults()
+    else:
+        return _error(req_id, INVALID_PARAMS, f"Unknown tool: {name}")
+    content = [{"type": "text", "text": json.dumps(payload)}]
+    return _result(req_id, {"content": content, "isError": False})
+
+
 def handle_rpc_line(raw_line: str) -> dict[str, Any] | None:
-    """Handle one JSON-RPC 2.0 request line and return a response dict (or None for notifications)."""
+    """Handle one JSON-RPC 2.0 line. Notifications (requests without an id) return None."""
     if len(raw_line.encode("utf-8")) > MAX_RPC_BYTES:
-        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Request exceeds size limit"}}
+        return _error(None, INVALID_REQUEST, "Request exceeds size limit")
     try:
         req = json.loads(raw_line)
-    except json.JSONDecodeError:
-        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
+    except (json.JSONDecodeError, RecursionError):
+        return _error(None, PARSE_ERROR, "Parse error")
 
-    req_id = req.get("id")
-    method = req.get("method")
-    params = req.get("params") or {}
-
-    if method == "notifications/initialized":
+    if not isinstance(req, dict) or not isinstance(req.get("method"), str):
+        return _error(None, INVALID_REQUEST, "Invalid request")
+    if "id" not in req:
         return None
+
+    req_id, method = req["id"], req["method"]
+    params = req.get("params") or {}
+    if not isinstance(params, dict):
+        return _error(req_id, INVALID_PARAMS, "params must be an object")
+
     if method == "initialize":
-        return {
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "result": {
+        return _result(
+            req_id,
+            {
                 "protocolVersion": PROTOCOL_VERSION,
                 "serverInfo": SERVER_INFO,
                 "capabilities": {"tools": {}},
             },
-        }
+        )
+    if method == "ping":
+        return _result(req_id, {})
     if method == "tools/list":
-        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
+        return _result(req_id, {"tools": TOOLS})
     if method == "tools/call":
-        name = params.get("name")
-        if name == "run_batch_audit":
-            payload = _run_batch_audit()
-        elif name == "check_reconciliation_faults":
-            payload = _check_reconciliation_faults()
-        else:
-            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": f"Unknown tool: {name}"}}
-        return {
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "result": {"content": [{"type": "text", "text": json.dumps(payload)}], "isError": False},
-        }
-
-    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
+        return _call_tool(req_id, params.get("name"))
+    return _error(req_id, METHOD_NOT_FOUND, f"Method not found: {method}")
 
 
 def main() -> None:
