@@ -2,8 +2,12 @@ name: Verify Migration Pipeline
 
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
 jobs:
   test:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
