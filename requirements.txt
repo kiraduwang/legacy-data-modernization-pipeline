@@ -1,0 +1,1 @@
+# Python 3.12 standard library only; boto3 is pre-installed in AWS Lambda Python 3.12 runtime.
