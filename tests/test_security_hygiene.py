@@ -30,7 +30,7 @@ class FakeS3Oversized:
 class TestSecurityAndOpSec(unittest.TestCase):
     def test_no_leaked_aws_keys_or_account_arns_in_repo(self):
         for path in ROOT.rglob("*"):
-            if not path.is_file() or any(part in SKIP_DIRS for part in path.parts):
+            if not path.is_file() or any(part in SKIP_DIRS for part in path.relative_to(ROOT).parts):
                 continue
             if path.name == "test_security_hygiene.py":
                 continue

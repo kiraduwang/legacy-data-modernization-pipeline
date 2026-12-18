@@ -23,7 +23,7 @@ What the demo verifies:
 4. Replays the AWS Lambda S3 handler twice locally to verify idempotent output keys and SHA-256 input/output hashing.
 5. Runs the read-only AI reject triage gate (PII-free payload, strict JSON schema, deterministic offline fallback) and writes the HTML audit report.
 
-Run the core script and all 20 automated tests:
+Run the core script and all 26 automated tests:
 
 ```bash
 python3 verify_migration.py
