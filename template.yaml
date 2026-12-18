@@ -8,8 +8,9 @@ Description: >
 Globals:
   Function:
     Runtime: python3.12
-    Timeout: 30
-    MemorySize: 256
+    # Lambda CPU scales with memory. A 10 MB batch needs more than 256 MB provides.
+    Timeout: 60
+    MemorySize: 1024
 
 Resources:
   PipelineBucket:
