@@ -2,7 +2,7 @@
 
 [![Verify Migration Pipeline](https://github.com/kiraduwang/legacy-data-modernization-pipeline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kiraduwang/legacy-data-modernization-pipeline/actions/workflows/ci.yml)
 
-Many legacy enterprise and postal batch systems export nightly fixed-width text files with no column headers, no commas, and simple row-count checks that miss silent data corruption. This proof-of-concept modernizes that workflow into a **Python 3.12, SQLite, and AWS SAM** pipeline that validates every field, isolates bad or conflicting rows, proves zero silent corruption with bidirectional `SQL EXCEPT`, and exposes read-only AI triage and MCP inspection tools.
+Many legacy enterprise and postal batch systems export nightly fixed-width text files with no column headers, no commas, and simple row-count checks that miss silent data corruption. This proof-of-concept modernizes that workflow into a **Python 3.12, SQLite, and AWS SAM** pipeline that validates every field, isolates bad or conflicting rows, checks that the exported CSV matches the accepted rows with bidirectional `SQL EXCEPT`, and exposes read-only AI triage and MCP inspection tools.
 
 ## 30-Second Local Demo (No AWS Account or Installs Needed)
 
@@ -46,7 +46,8 @@ legacy-data-modernization-pipeline/
 ├── scripts/
 │   ├── local_s3.py              # In-memory S3 stand-in for the demo and tests
 │   ├── generate_sample_batch.py # Writes a 10,000-row sample_batch.txt for live S3 uploads
-│   └── build_audit_report.py    # Builds reports/batch_audit_report.html
+│   ├── build_audit_report.py    # Builds reports/batch_audit_report.html
+│   └── report_template.html    # Page layout for the audit report
 ├── tests/
 │   ├── test_verify_migration.py # Core ETL, leap-day, order, and fault-injection tests
 │   ├── test_lambda_handler.py   # Offline Lambda S3, idempotency, and anti-loop tests
@@ -82,6 +83,18 @@ Core batch parsing, validation, and `SQL EXCEPT` reconciliation stay **100% dete
 - **AI Reject Triage (`src/ai_triage.py`):** Sees only aggregate counts and reject line numbers (zero raw records), enforces a strict JSON schema, and blocks any response that tries to approve release when conflicts or reconciliation mismatches exist.
 - **Read-Only MCP Server (`src/mcp_server.py`):** Exposes two allowlisted JSON-RPC 2.0 inspection tools (`run_batch_audit` and `check_reconciliation_faults`) over stdio with zero write or shell access.
 
+Start the MCP server from the repo root. An MCP client runs the same command and talks to it over stdin and stdout:
+
+```bash
+python3 -m src.mcp_server
+```
+
+To list its tools without a client:
+
+```bash
+echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python3 -m src.mcp_server
+```
+
 ## AWS Deployment & Hardening (Free Tier)
 
 `template.yaml` deploys an **S3 -> Lambda (Python 3.12) -> CloudWatch Logs** stack using AWS SAM.
@@ -89,7 +102,7 @@ Core batch parsing, validation, and `SQL EXCEPT` reconciliation stay **100% dete
 | Risk / Failure Mode | Protection Built In |
 |---|---|
 | Duplicate S3 deliveries | Output keys use the first 16 hex characters of the input SHA-256 (`processed/<sha256-prefix>.csv`), so replays stay idempotent |
-| Silent data corruption | Bidirectional `SQL EXCEPT` runs before upload, logs input/output SHA-256 hashes, and fails loud on mismatch |
+| Export does not match accepted rows | Bidirectional `SQL EXCEPT` runs before upload, logs input/output SHA-256 hashes, and fails loud on mismatch |
 | S3-to-Lambda infinite loops | Trigger listens only to `incoming/`; Lambda blocks non-`incoming/` keys and `..` paths; outputs write to `processed/` and `rejects/` |
 | Ephemeral Lambda `/tmp` limits | In-memory SQLite (`:memory:`) with a 10 MB input cap and no persistent local disk state |
 | Partial writes | Full parse, reject, and reconciliation finish in memory before any S3 upload |
@@ -101,6 +114,6 @@ Deploy and run a live 10,000-row upload (read `docs/SECURITY_OPSEC.md` and `docs
 sam validate
 sam build
 sam deploy --guided --profile usps-demo  # Stack Name: legacy-data-pipeline (all lowercase)
-python3 scripts/generate_sample_batch.py
+python3 -m scripts.generate_sample_batch
 aws s3 cp sample_batch.txt s3://<BucketName>/incoming/sample_batch.txt --profile usps-demo
 ```
