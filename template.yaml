@@ -1,0 +1,88 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Legacy Data Modernization Pipeline (S3 -> Lambda -> CloudWatch Logs).
+  Hardened Free-Tier serverless batch ETL with SSE-S3 encryption, TLS-only policy,
+  least-privilege IAM, and bidirectional SQL EXCEPT reconciliation.
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 30
+    MemorySize: 256
+
+Resources:
+  PipelineBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${AWS::StackName}-data-${AWS::AccountId}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  PipelineBucketTLSOnlyPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref PipelineBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !Sub "arn:aws:s3:::${AWS::StackName}-data-${AWS::AccountId}"
+              - !Sub "arn:aws:s3:::${AWS::StackName}-data-${AWS::AccountId}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: false
+
+  MigrationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src.lambda_handler.handler
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - s3:GetObject
+              Resource: !Sub "arn:aws:s3:::${AWS::StackName}-data-${AWS::AccountId}/incoming/*"
+            - Effect: Allow
+              Action:
+                - s3:PutObject
+              Resource:
+                - !Sub "arn:aws:s3:::${AWS::StackName}-data-${AWS::AccountId}/processed/*"
+                - !Sub "arn:aws:s3:::${AWS::StackName}-data-${AWS::AccountId}/rejects/*"
+      Events:
+        IncomingBatchUpload:
+          Type: S3
+          Properties:
+            Bucket: !Ref PipelineBucket
+            Events: s3:ObjectCreated:*
+            Filter:
+              S3Key:
+                Rules:
+                  - Name: prefix
+                    Value: incoming/
+
+  MigrationLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${MigrationFunction}"
+      RetentionInDays: 14
+
+Outputs:
+  BucketName:
+    Description: S3 bucket for incoming/, processed/, and rejects/ prefixes
+    Value: !Ref PipelineBucket
+  FunctionName:
+    Description: Deployed Lambda function name
+    Value: !Ref MigrationFunction
