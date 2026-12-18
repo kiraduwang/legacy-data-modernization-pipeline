@@ -12,7 +12,9 @@ Requires Python 3.12+ (standard library only):
 python3 demo.py
 ```
 
-Add `--open` to open the HTML Batch Audit Report (`reports/batch_audit_report.html`) in your browser.
+Add `--open` to open the HTML Batch Audit Report (`reports/batch_audit_report.html`) in your browser. The top of the report looks like this:
+
+![Batch audit report: 10,000 total rows, 9,993 accepted, 4 invalid, 2 conflict, 1 duplicate, and the 7 rejected source lines](docs/audit_report.png)
 
 What the demo verifies:
 1. Parses 10,000 synthetic 21-byte fixed-width rows (`9,993` accepted, `4` invalid, `2` conflict, `1` duplicate).
@@ -53,7 +55,8 @@ legacy-data-modernization-pipeline/
     ├── SPEC.md                  # 21-byte file format, SQLite schema, and rejection rules
     ├── AI_SWE_WORKFLOW.md       # Deterministic data plane vs. bounded AI triage & MCP workflow
     ├── SECURITY_OPSEC.md        # AWS hardening controls and operator OpSec checklist
-    └── RUNBOOK.md               # AWS deploy, CloudWatch log check, and tear-down steps
+    ├── RUNBOOK.md               # AWS deploy, CloudWatch log check, and tear-down steps
+    └── audit_report.png         # Screenshot of the HTML audit report shown above
 ```
 
 ## Input Format (21-Byte Fixed-Width ASCII)
