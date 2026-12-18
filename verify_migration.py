@@ -101,7 +101,9 @@ def main() -> None:
     assert list(db.execute("SELECT * FROM exported ORDER BY id")) == expected
     print("PASS: Independent expected rows, leading zeros, leap day, CSV round trip")
 
-    assert migrate(list(reversed(cases)))[2] == data
+    replay_db, _, replay_data = migrate(list(reversed(cases)))
+    replay_db.close()
+    assert replay_data == data
     print("PASS: Same accepted output after reordered local replay")
 
     faults = [
@@ -116,6 +118,7 @@ def main() -> None:
         assert not reconciles(db)
         db.execute("ROLLBACK TO fault")
         db.execute("RELEASE fault")
+    db.close()
     print("PASS: Detected deletion, changed field, substituted ID and extra record")
     print("Local simulation only. No AWS resources used.")
 

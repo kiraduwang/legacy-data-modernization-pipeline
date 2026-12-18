@@ -8,6 +8,7 @@ SQL EXCEPT reconciliation, and SHA-256 input/output chain-of-custody logging.
 import hashlib
 import json
 import logging
+from contextlib import closing
 from typing import Any
 from urllib.parse import unquote_plus
 
@@ -50,14 +51,14 @@ def process_s3_object(bucket: str, key: str, s3_client: Any) -> dict[str, Any]:
     rows = raw_bytes.splitlines(keepends=True)
 
     db, counts, csv_data = migrate(rows)
-    if not reconciles(db):
-        raise RuntimeError(f"Bidirectional SQL EXCEPT reconciliation failed for {key}")
+    with closing(db):
+        if not reconciles(db):
+            raise RuntimeError(f"Bidirectional SQL EXCEPT reconciliation failed for {key}")
 
-    reject_rows = [
-        {"line": line, "reason": reason}
-        for line, reason in db.execute("SELECT line, reason FROM rejects ORDER BY line")
-    ]
-    db.close()
+        reject_rows = [
+            {"line": line, "reason": reason}
+            for line, reason in db.execute("SELECT line, reason FROM rejects ORDER BY line")
+        ]
 
     csv_bytes = csv_data.encode("utf-8")
     output_csv_sha256 = hashlib.sha256(csv_bytes).hexdigest()
