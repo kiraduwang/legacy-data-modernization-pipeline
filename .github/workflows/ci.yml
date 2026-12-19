@@ -20,3 +20,7 @@ jobs:
         run: python3 verify_migration.py
       - name: Run unit and contract tests
         run: python3 -m unittest discover -s tests -v
+      - name: Validate and lint the AWS SAM template
+        run: sam validate --lint --region us-east-1
+        env:
+          SAM_CLI_TELEMETRY: "0"

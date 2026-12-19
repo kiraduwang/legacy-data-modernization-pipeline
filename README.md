@@ -116,7 +116,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python3 -m src.mcp_serve
 Deploy and run a live 10,000-row upload (read `docs/SECURITY_OPSEC.md` and `docs/RUNBOOK.md` first):
 
 ```bash
-sam validate
+sam validate --lint
 sam build
 sam deploy --guided --profile usps-demo  # Stack Name: legacy-data-pipeline (all lowercase)
 python3 -m scripts.generate_sample_batch

@@ -11,7 +11,7 @@ python3 -m unittest discover -s tests -v
 1. Configure a dedicated IAM deployer profile (`aws configure --profile usps-demo`) and set a $1 AWS Budgets alert (see `docs/SECURITY_OPSEC.md`).
 2. Build and deploy using an **all-lowercase stack name** (for example, `legacy-data-pipeline`) because S3 bucket names reject uppercase letters:
    ```bash
-   sam validate
+   sam validate --lint
    sam build
    sam deploy --guided --profile usps-demo
    ```
