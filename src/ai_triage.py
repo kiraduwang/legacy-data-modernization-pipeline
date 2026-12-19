@@ -72,8 +72,7 @@ def _triage(severity: str, safe_to_release: bool, cause: str, action: str) -> di
     }
 
 
-def deterministic_triage(summary: dict[str, Any]) -> dict[str, Any]:
-    """Offline rule-based triage used when no API key is configured or as a fallback."""
+def _apply_rules(summary: dict[str, Any]) -> dict[str, Any]:
     counts = summary.get("counts", {})
     accepted, conflicts, invalid, duplicates = (
         int(counts.get(name, 0)) for name in ("accepted", "conflict", "invalid", "duplicate")
@@ -113,6 +112,11 @@ def deterministic_triage(summary: dict[str, Any]) -> dict[str, Any]:
         "All rows parsed cleanly with zero rejects and full SQL EXCEPT reconciliation.",
         "Proceed with downstream load.",
     )
+
+
+def deterministic_triage(summary: dict[str, Any]) -> dict[str, Any]:
+    """Offline rule-based triage used when no API key is configured or as a fallback."""
+    return validate_triage_output(_apply_rules(summary), summary)
 
 
 def _call_anthropic_api(safe_payload: dict[str, Any], api_key: str, model: str) -> dict[str, Any]:

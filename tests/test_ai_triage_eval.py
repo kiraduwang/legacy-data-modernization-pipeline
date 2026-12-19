@@ -11,14 +11,17 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 
-from src.ai_triage import (
-    build_safe_prompt_payload,
-    triage_batch_summary,
-    validate_triage_output,
-)
+from src.ai_triage import build_safe_prompt_payload, deterministic_triage, triage_batch_summary
 
 
 class TestAITriageEvalGate(unittest.TestCase):
+    def setUp(self):
+        # A real key on the developer's machine must never trigger paid API calls from tests.
+        environment = patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("ANTHROPIC_API_KEY", None)
+
     def test_prompt_payload_strips_raw_records_and_bucket_names(self):
         summary = {
             "source_bucket": "secret-prod-bucket-123456789012",
@@ -86,6 +89,13 @@ class TestAITriageEvalGate(unittest.TestCase):
                     out = triage_batch_summary(self._clean_summary())
                 self.assertEqual(out["severity"], "low")
                 self.assertTrue(out["safe_to_release"])
+
+    def test_rule_based_triage_is_held_to_the_same_safety_gate(self):
+        approval = deterministic_triage(self._clean_summary())
+        blocked = {**self._clean_summary(), "reconciled": False}
+        with patch("src.ai_triage._apply_rules", return_value=approval):
+            with self.assertRaises(ValueError):
+                deterministic_triage(blocked)
 
     @staticmethod
     def _clean_summary():
