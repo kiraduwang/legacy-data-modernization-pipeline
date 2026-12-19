@@ -8,7 +8,7 @@ This project uses AI in two deliberate, bounded ways without putting an LLM in c
 
 ## 2. AI-Assisted SDLC (Spec -> Contract Tests -> Eval Gate -> Human Approval)
 - **Spec first (`docs/SPEC.md`):** Data layout and reconciliation rules are written down before code changes.
-- **Agent guardrails (`CLAUDE.md`):** Locks spec counts, anti-slop code rules, repo layout, and AWS OpSec boundaries for AI coding assistants.
+- **Agent guardrails:** AI coding assistants follow written project rules for spec counts, code style, repo layout, and AWS OpSec.
 - **Automated CI gates (`tests/` + GitHub Actions):**
   - `test_migration.py` & `test_lambda_handler.py`: verify core ETL and S3/Lambda idempotency.
   - `test_ai_triage_eval.py`: golden eval suite blocking PII leaks, malformed JSON, or unsafe release recommendations.
