@@ -2,7 +2,12 @@
 
 [![Verify Migration Pipeline](https://github.com/kiraduwang/legacy-data-modernization-pipeline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kiraduwang/legacy-data-modernization-pipeline/actions/workflows/ci.yml)
 
-Many legacy enterprise and postal batch systems export nightly fixed-width text files with no column headers, no commas, and simple row-count checks that miss silent data corruption. This proof-of-concept modernizes that workflow into a **Python 3.12, SQLite, and AWS SAM** pipeline that validates every field, isolates bad or conflicting rows, checks that the exported CSV matches the accepted rows with bidirectional `SQL EXCEPT`, and exposes read-only AI triage and MCP inspection tools.
+Many legacy enterprise and postal batch systems export nightly fixed-width text files. The files have no column headers and no commas, and a simple row count can miss corrupted data.
+
+This proof-of-concept moves that workflow to **Python 3.12, SQLite, and AWS SAM**. It:
+- validates every field and isolates bad or conflicting rows
+- checks that the exported CSV matches the accepted rows with bidirectional `SQL EXCEPT`
+- offers read-only AI triage and MCP tools for inspecting a batch
 
 ## 30-Second Local Demo (No AWS Account or Installs Needed)
 
@@ -23,7 +28,7 @@ What the demo verifies:
 4. Replays the AWS Lambda S3 handler twice locally to verify idempotent output keys and SHA-256 input/output hashing.
 5. Runs the read-only AI reject triage gate (PII-free payload, strict JSON schema, deterministic offline fallback) and writes the HTML audit report.
 
-Run the core script and all 26 automated tests:
+Run the core checks and the automated tests:
 
 ```bash
 python3 verify_migration.py
@@ -49,7 +54,7 @@ legacy-data-modernization-pipeline/
 │   ├── build_audit_report.py    # Builds reports/batch_audit_report.html
 │   └── report_template.html    # Page layout for the audit report
 ├── tests/
-│   ├── test_verify_migration.py # Core ETL, leap-day, order, and fault-injection tests
+│   ├── test_migration.py        # Core ETL, leap-day, order, and fault-injection tests
 │   ├── test_lambda_handler.py   # Offline Lambda S3, idempotency, and anti-loop tests
 │   ├── test_ai_triage_eval.py   # Eval gate for PII stripping, JSON schema, and release safety
 │   ├── test_mcp_server.py       # Read-only MCP allowlist and RPC size-guard tests
@@ -80,7 +85,7 @@ Each line is 21 numeric ASCII digits (`\r\n` or `\n` line ending):
 ## Where AI and MCP Fit (and Where They Do Not)
 
 Core batch parsing, validation, and `SQL EXCEPT` reconciliation stay **100% deterministic** so an LLM can never corrupt or drop records. AI and agent tooling are strictly read-only:
-- **AI Reject Triage (`src/ai_triage.py`):** Sees only aggregate counts and reject line numbers (zero raw records), enforces a strict JSON schema, and blocks any response that tries to approve release when conflicts or reconciliation mismatches exist.
+- **AI Reject Triage (`src/ai_triage.py`):** Sees only aggregate counts and reject line numbers (zero raw records), enforces a strict JSON schema, and blocks any response that tries to approve release when rows conflict, reconciliation fails, or no rows were accepted. It calls the Anthropic API only when `ANTHROPIC_API_KEY` is set. Without a key, or if the call fails, it uses fixed rules.
 - **Read-Only MCP Server (`src/mcp_server.py`):** Exposes two allowlisted JSON-RPC 2.0 inspection tools (`run_batch_audit` and `check_reconciliation_faults`) over stdio with zero write or shell access.
 
 Start the MCP server from the repo root. An MCP client runs the same command and talks to it over stdin and stdout:
