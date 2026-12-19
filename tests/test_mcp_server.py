@@ -1,9 +1,14 @@
 """Tests for the hardened, read-only MCP server (JSON-RPC 2.0 over stdio)."""
 
 import json
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 
 from src.mcp_server import MAX_RPC_BYTES, handle_rpc_line
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def rpc(method, params=None):
@@ -63,6 +68,18 @@ class TestMCPServer(unittest.TestCase):
         self.assertEqual(handle_rpc_line('{"id": 1, "method": "ping"}')["result"], {})
         for method in ("notifications/initialized", "notifications/cancelled"):
             self.assertIsNone(handle_rpc_line(json.dumps({"method": method})))
+
+    def test_documented_command_answers_over_stdio(self):
+        proc = subprocess.run(
+            [sys.executable, "-m", "src.mcp_server"],
+            input='[]\n\n{"id": 7, "method": "ping"}\n',
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        replies = [json.loads(line) for line in proc.stdout.splitlines()]
+        self.assertEqual([reply["id"] for reply in replies], [None, 7])
 
 
 if __name__ == "__main__":
