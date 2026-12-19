@@ -8,6 +8,8 @@ permissions:
 jobs:
   test:
     timeout-minutes: 5
+    env:
+      SAM_CLI_TELEMETRY: "0"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -22,5 +24,8 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: Validate and lint the AWS SAM template
         run: sam validate --lint --region us-east-1
-        env:
-          SAM_CLI_TELEMETRY: "0"
+      - name: Build the Lambda package and import its handler
+        run: |
+          sam build
+          cd .aws-sam/build/MigrationFunction
+          python3 -c "from src.lambda_handler import handler"

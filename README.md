@@ -113,12 +113,4 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python3 -m src.mcp_serve
 | Partial writes | Full parse, reject, and reconciliation finish in memory before any S3 upload |
 | Storage & transport security | S3 enforces SSE-S3 (`AES256`), blocks all public access, denies non-TLS traffic, and scopes IAM strictly to `incoming/*`, `processed/*`, and `rejects/*` |
 
-Deploy and run a live 10,000-row upload (read `docs/SECURITY_OPSEC.md` and `docs/RUNBOOK.md` first):
-
-```bash
-sam validate --lint
-sam build
-sam deploy --guided --profile usps-demo  # Stack Name: legacy-data-pipeline (all lowercase)
-python3 -m scripts.generate_sample_batch
-aws s3 cp sample_batch.txt s3://<BucketName>/incoming/sample_batch.txt --profile usps-demo
-```
+To run it on AWS, follow `docs/RUNBOOK.md`. It covers setup, a live 10,000-row upload, what results to expect, and tear-down. Read `docs/SECURITY_OPSEC.md` first. CI validates the template and builds the Lambda package on every push.
