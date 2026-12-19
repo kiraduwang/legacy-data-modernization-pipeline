@@ -34,7 +34,7 @@ WHERE line NOT IN (SELECT line FROM rejects);
 
 def parse_row(raw: bytes) -> tuple[str, str, str]:
     """Split one 21-byte row into id, ISO day, and route. Raise ValueError if it is invalid."""
-    text = raw.removesuffix(b"\n").removesuffix(b"\r").decode("ascii")
+    text = raw.removesuffix(b"\r\n").removesuffix(b"\n").decode("ascii")
     if len(text) != 21 or not text.isdigit():
         raise ValueError("Expected 21 ASCII digits")
     iso_day = datetime.datetime.strptime(text[8:16], "%Y%m%d").date().isoformat()

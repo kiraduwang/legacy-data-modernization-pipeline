@@ -4,7 +4,7 @@ from src.migration import migrate, reconciles
 from src.synthetic_batch import build_synthetic_cases, detect_faults
 
 
-class TestVerifyMigration(unittest.TestCase):
+class TestMigration(unittest.TestCase):
     def setUp(self):
         self.cases = build_synthetic_cases()
 
@@ -31,6 +31,17 @@ class TestVerifyMigration(unittest.TestCase):
         self.assertEqual(counts, {"invalid": 1, "accepted": 1})
         self.assertEqual(csv_data.strip(), "00000007,2024-02-29,00042")
         self.assertTrue(reconciles(db))
+
+    def test_only_lf_and_crlf_line_endings_are_valid(self):
+        row = b"000000072024022900042"
+        for ending in (b"", b"\n", b"\r\n"):
+            with self.subTest(ending=ending):
+                _, counts, _ = self.migrate([row + ending])
+                self.assertEqual(counts["accepted"], 1)
+        for ending in (b"\r", b"\r\r\n", b"\n\n"):
+            with self.subTest(ending=ending):
+                _, counts, _ = self.migrate([row + ending])
+                self.assertEqual(counts, {"invalid": 1, "accepted": 0})
 
     def test_order_independence(self):
         _, _, forward = self.migrate(self.cases)

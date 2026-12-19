@@ -41,6 +41,13 @@ class TestLambdaHandler(unittest.TestCase):
         summary = json.loads(summary_bytes.decode("utf-8"))
         self.assertEqual(len(summary["rejects"]), 7)
 
+    def test_bare_carriage_return_does_not_start_a_new_row(self):
+        payload = b"000000012024022900001\r000000022024022900002\r\n"
+        fake_s3 = LocalS3({("demo-bucket", "incoming/one.txt"): payload})
+        result = handler(self._event("demo-bucket", "incoming/one.txt"), s3_client=fake_s3)
+        self.assertEqual(result["results"][0]["total_rows"], 1)
+        self.assertEqual(result["results"][0]["counts"], {"invalid": 1, "accepted": 0})
+
     def test_refuses_non_incoming_prefix(self):
         fake_s3 = LocalS3({("demo-bucket", "processed/loop.csv"): b"bad"})
         with self.assertRaises(ValueError):

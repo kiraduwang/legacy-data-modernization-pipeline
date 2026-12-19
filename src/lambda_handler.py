@@ -6,6 +6,7 @@ SQL EXCEPT reconciliation, and SHA-256 input/output chain-of-custody logging.
 """
 
 import hashlib
+import io
 import json
 import logging
 from contextlib import closing
@@ -62,7 +63,7 @@ def _migrate_batch(rows: list[bytes], key: str) -> tuple[dict[str, int], list[di
 def process_s3_object(bucket: str, key: str, s3_client: Any) -> dict[str, Any]:
     """Read one incoming batch file, validate/reconcile in memory, and write outputs."""
     raw_bytes = _read_batch(bucket, key, s3_client)
-    rows = raw_bytes.splitlines(keepends=True)
+    rows = io.BytesIO(raw_bytes).readlines()  # splitlines() would also split on a bare \r
     counts, rejects, csv_bytes = _migrate_batch(rows, key)
 
     input_sha256 = hashlib.sha256(raw_bytes).hexdigest()
