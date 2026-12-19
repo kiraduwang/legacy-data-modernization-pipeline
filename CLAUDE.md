@@ -1,7 +1,7 @@
 # CLAUDE.md - Master Guardrails & Project Contract
 
 ## Project Purpose & Framing
-This repo (`legacy-data-modernization-pipeline`) is a **proof-of-concept shadow-run migration pipeline** backing Kevin C.'s USPS IT Computer Analyst/Programmer Associate application.
+This repo (`legacy-data-modernization-pipeline`) is a **proof-of-concept shadow-run migration pipeline**.
 - **What it models:** Modernizing legacy enterprise/postal fixed-width ASCII batch files (similar to mainframe/Mail.dat flat-file feeds) into validated relational SQL + serverless AWS (S3 -> Lambda -> CloudWatch) with read-only AI/MCP observability.
 - **Honest framing:** Never claim USPS runs Python everywhere or claim AWS RDS/production mainframe connections exist here. Keep the framing accurate: a clean, verified Python 3.12 + SQLite + AWS SAM proof-of-concept.
 
