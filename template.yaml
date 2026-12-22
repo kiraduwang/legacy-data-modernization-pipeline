@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >
   Legacy Data Modernization Pipeline (S3 -> Lambda -> CloudWatch Logs).
-  Hardened Free-Tier serverless batch ETL with SSE-S3 encryption, TLS-only policy,
+  Hardened serverless batch ETL with default SSE-S3 encryption, TLS-only policy,
   least-privilege IAM, and bidirectional SQL EXCEPT reconciliation.
 
 Globals:

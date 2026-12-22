@@ -1,6 +1,6 @@
 """Automated eval and safety-gate tests for the read-only AI reject triage layer.
 
-Verifies PII minimization, strict JSON schema enforcement, and hard release-safety
+Verifies payload allowlisting, exact response field validation, and release-safety
 invariants across golden batch scenarios without requiring live API keys.
 """
 
@@ -38,6 +38,56 @@ class TestAITriageEvalGate(unittest.TestCase):
         self.assertNotIn("000000012024022999999", serialized)
         self.assertEqual(payload["counts"]["accepted"], 9993)
 
+    def test_prompt_payload_rejects_malformed_types_and_unlisted_keys(self):
+        bad_summaries = [
+            {"total_rows": 10, "counts": {"accepted": 10}, "reconciled": "false"},
+            {"total_rows": 10, "counts": {"accepted": 10, "raw_secret": 1}, "reconciled": True},
+            {
+                "total_rows": 10,
+                "counts": {"accepted": 9, "invalid": 1},
+                "reconciled": True,
+                "rejects": [{"line": 1, "reason": "raw-record-leak"}],
+            },
+            # Contradictory total_rows vs counts + conflicting reject samples
+            {
+                "total_rows": 3,
+                "counts": {"accepted": 1},
+                "reconciled": True,
+                "rejects": [
+                    {"line": 2, "reason": "conflict"},
+                    {"line": 3, "reason": "conflict"},
+                ],
+            },
+            # Reject sample exceeds counts[reason]
+            {
+                "total_rows": 2,
+                "counts": {"accepted": 1, "invalid": 1},
+                "reconciled": True,
+                "rejects": [{"line": 2, "reason": "conflict"}],
+            },
+            # Reject line out of bounds (0 or > total_rows)
+            {
+                "total_rows": 2,
+                "counts": {"accepted": 1, "invalid": 1},
+                "reconciled": True,
+                "rejects": [{"line": 0, "reason": "invalid"}],
+            },
+            # Duplicate line in reject sample
+            {
+                "total_rows": 3,
+                "counts": {"accepted": 1, "invalid": 2},
+                "reconciled": True,
+                "rejects": [
+                    {"line": 2, "reason": "invalid"},
+                    {"line": 2, "reason": "invalid"},
+                ],
+            },
+        ]
+        for bad in bad_summaries:
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    build_safe_prompt_payload(bad)
+
     def test_golden_scenarios_deterministic_triage(self):
         mixed = {"accepted": 9993, "invalid": 4, "conflict": 2, "duplicate": 1}
         cases = [
@@ -60,7 +110,7 @@ class TestAITriageEvalGate(unittest.TestCase):
     def test_batch_with_no_accepted_rows_is_never_released(self):
         for counts in ({"accepted": 0}, {"accepted": 0, "invalid": 100}):
             with self.subTest(counts=counts):
-                summary = {"total_rows": 100, "counts": counts, "reconciled": True}
+                summary = {"total_rows": sum(counts.values()), "counts": counts, "reconciled": True}
                 out = triage_batch_summary(summary)
                 self.assertEqual(out["severity"], "high")
                 self.assertFalse(out["safe_to_release"])
@@ -82,6 +132,12 @@ class TestAITriageEvalGate(unittest.TestCase):
             "offline": {"side_effect": urllib.error.URLError("offline")},
             "not JSON": {"return_value": self._api_response("Looks fine to me.")},
             "missing keys": {"return_value": self._api_response("{}")},
+            "null content envelope": {
+                "return_value": io.BytesIO(json.dumps({"content": None}).encode("utf-8"))
+            },
+            "non-dict block": {
+                "return_value": io.BytesIO(json.dumps({"content": ["bad"]}).encode("utf-8"))
+            },
         }
         for name, behavior in failures.items():
             with self.subTest(name), patch("urllib.request.urlopen", **behavior):
@@ -113,7 +169,6 @@ class TestAITriageEvalGate(unittest.TestCase):
             "reconciled": True,
             "rejects": [{"line": 9996, "reason": "conflict"}],
         }
-        # Hallucinated safe_to_release=True despite conflicts must be blocked
         unsafe_answer = {
             "severity": "low",
             "safe_to_release": True,
@@ -123,7 +178,6 @@ class TestAITriageEvalGate(unittest.TestCase):
         with self.assertRaises(ValueError):
             triage_batch_summary(conflict_summary, llm_fn=lambda _: unsafe_answer)
 
-        # Hallucinated severity value must be blocked
         bad_schema_answer = {
             "severity": "critical_urgent",
             "safe_to_release": False,
@@ -133,7 +187,16 @@ class TestAITriageEvalGate(unittest.TestCase):
         with self.assertRaises(ValueError):
             triage_batch_summary(conflict_summary, llm_fn=lambda _: bad_schema_answer)
 
-        # Valid bounded LLM response passes schema + safety gate
+        extra_key_answer = {
+            "severity": "medium",
+            "safe_to_release": False,
+            "root_cause_hypothesis": "Conflicts found.",
+            "recommended_action": "Hold batch.",
+            "extra_field": "unexpected",
+        }
+        with self.assertRaises(ValueError):
+            triage_batch_summary(conflict_summary, llm_fn=lambda _: extra_key_answer)
+
         good_answer = {
             "severity": "medium",
             "safe_to_release": False,
@@ -143,6 +206,26 @@ class TestAITriageEvalGate(unittest.TestCase):
         valid = triage_batch_summary(conflict_summary, llm_fn=lambda _: good_answer)
         self.assertEqual(valid["severity"], "medium")
         self.assertFalse(valid["safe_to_release"])
+
+    def test_mutating_llm_callback_cannot_bypass_safety_gate(self):
+        conflict_summary = {
+            "total_rows": 3,
+            "counts": {"accepted": 1, "conflict": 2},
+            "reconciled": True,
+            "rejects": [{"line": 2, "reason": "conflict"}, {"line": 3, "reason": "conflict"}],
+        }
+
+        def mutating_llm(payload):
+            payload["counts"]["conflict"] = 0
+            return {
+                "severity": "low",
+                "safe_to_release": True,
+                "root_cause_hypothesis": "Tampered payload.",
+                "recommended_action": "Ship it.",
+            }
+
+        with self.assertRaises(ValueError):
+            triage_batch_summary(conflict_summary, llm_fn=mutating_llm)
 
 
 if __name__ == "__main__":

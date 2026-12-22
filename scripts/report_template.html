@@ -5,18 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Legacy Data Modernization Pipeline - Batch Audit Report</title>
 <style>
-  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 32px 20px; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 28px 20px; }
   .wrap { max-width: 920px; margin: 0 auto; }
-  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
-  h1 { margin: 0; font-size: 22px; }
+  header { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: 22px; color: #0b2545; }
   .sub { color: #475569; font-size: 14px; margin-top: 4px; }
-  .badge { background: $badge_color; color: #fff; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.4px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 24px; }
-  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; }
+  .badge { color: #fff; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.4px; }
+  .badge-export { background: $badge_color; }
+  .badge-release { background: $release_color; }
+  .triage-bar { background: #fffbeb; border: 1px solid #fcd34d; border-left: 4px solid #d97706; border-radius: 8px; padding: 11px 14px; margin-bottom: 18px; font-size: 13.5px; color: #78350f; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 15px; }
   .card .label { font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; }
-  .card .val { font-size: 28px; font-weight: 700; margin-top: 6px; }
-  .panel { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 20px; }
-  h2 { margin: 0 0 12px 0; font-size: 16px; }
+  .card .val { font-size: 28px; font-weight: 700; margin-top: 6px; color: #0f172a; }
+  .panel { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 18px 20px; margin-bottom: 18px; }
+  h2 { margin: 0 0 12px 0; font-size: 16px; color: #0b2545; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e2e8f0; }
   th { color: #475569; font-weight: 600; font-size: 12px; text-transform: uppercase; }
@@ -32,10 +36,17 @@
   <header>
     <div>
       <h1>Legacy Data Modernization Pipeline</h1>
-      <div class="sub">Batch Audit Report | 21-Byte Fixed-Width ASCII -> SQLite Reconciliation -> CSV</div>
+      <div class="sub">Batch Audit Report | 21-Byte Fixed-Width ASCII &rarr; CSV &rarr; SQLite Reconciliation</div>
     </div>
-    <div class="badge">$status</div>
+    <div class="badges">
+      <div class="badge badge-export">$status</div>
+      <div class="badge badge-release">$release_status</div>
+    </div>
   </header>
+
+  <div class="triage-bar">
+    <strong>Release Gate:</strong> $triage_note
+  </div>
 
   <div class="grid">
     <div class="card"><div class="label">Total Rows</div><div class="val">$total</div></div>

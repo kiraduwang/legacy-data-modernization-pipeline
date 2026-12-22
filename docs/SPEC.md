@@ -10,7 +10,7 @@
 
 ## 2. Rejection Rules
 - `invalid`: non-ASCII bytes, wrong length, non-digit character, or invalid calendar date (e.g., `20230229`).
-- `conflict`: any `id` appearing with more than one distinct `day` or `route`. All lines for that `id` are rejected.
+- `conflict`: any `id` among structurally valid rows appearing with more than one distinct `day` or `route`. All lines for that `id` are rejected.
 - `duplicate`: identical repeated rows for a non-conflicting `id`. The first line (`MIN(line)`) is kept; later copies are rejected.
 
 ## 3. SQLite Schema

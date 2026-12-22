@@ -7,9 +7,9 @@ python3 verify_migration.py
 python3 -m unittest discover -s tests -v
 ```
 
-## Deploy to AWS (Free Tier via SAM)
+## Deploy to AWS (SAM Deployment Example)
 
-Run every command from the repo root. Except where noted, they work the same in PowerShell and Bash. Replace `<BucketName>` with the value from step 4.
+Run every command from the repo root. Except where noted, they work the same in PowerShell and Bash. Replace `<BucketName>` with the value from step 4. AWS usage may incur charges depending on your account tier and volume; a Budgets alert notifies you but does not enforce a hard spending cap.
 
 ### 1. Install the tools (once)
 
@@ -35,8 +35,8 @@ Do this yourself in the AWS Console. Never paste keys or passwords into a chat.
 
 1. Turn on MFA for the root user.
 2. Create a $1 monthly budget alert under **Billing and Cost Management > Budgets**.
-3. Create an IAM user for this deployment only. It needs to manage CloudFormation, S3, Lambda, IAM roles, and CloudWatch Logs. Those rights are close to full admin, so remove its access key when you finish (step 7).
-4. Create an access key for that user and save it in a named profile. Use `us-east-1` as the region.
+3. Prefer **temporary federated credentials** (IAM Identity Center / `aws sso login` or an assumed deployment role) over a long-lived IAM access key. If you use a temporary deployment IAM user instead, grant only the CloudFormation, S3, Lambda, IAM, and CloudWatch Logs permissions needed for the deploy, and delete its access key immediately after step 7.
+4. Configure a named local profile (`usps-demo`) in `us-east-1` and verify it:
 
 ```bash
 aws configure --profile usps-demo
@@ -64,7 +64,7 @@ The output ends with `BucketName`. That is your `<BucketName>`.
 
 ### 5. Upload the sample batch twice
 
-The second upload shows that a repeated delivery does not create a second result.
+Use a unique, immutable incoming key for each distinct batch. Reuse a key only when replaying identical content; this handler does not retrieve specific S3 object versions. Uploading the same file twice under the same key demonstrates that repeated deliveries stay idempotent:
 
 ```bash
 python3 -m scripts.generate_sample_batch
@@ -81,9 +81,9 @@ aws s3 ls s3://<BucketName>/processed/ --profile usps-demo
 aws s3 ls s3://<BucketName>/rejects/ --profile usps-demo
 ```
 
-Expect exactly one file in each, with the same names `demo.py` prints:
+Expect one file in each prefix, matching the keys `demo.py` prints (treat the summary JSON as the completion marker and verify its `processed_key` and `output_csv_sha256` before consuming the CSV):
 - `processed/e4937e744690cf74.csv`
-- `rejects/e4937e744690cf74_summary.json`
+- `rejects/b8721d2d1e5059ef_summary.json`
 
 Read the logs with the account ID already redacted. In PowerShell:
 
@@ -97,7 +97,7 @@ In Bash:
 sam logs -n MigrationFunction --stack-name legacy-data-pipeline --profile usps-demo | sed -E 's/\b[0-9]{12}\b/<ACCOUNT_ID>/g'
 ```
 
-Expect two log records with `"reconciled": true` and counts of 9993 accepted, 4 invalid, 2 conflict, and 1 duplicate. Check that no 12-digit account ID is left before you copy anything into `README.md`.
+Expect **at least two** successful log records (S3 event delivery is at-least-once) with `"reconciled": true` and counts of 9993 accepted, 4 invalid, 2 conflict, and 1 duplicate. Check that no 12-digit account ID is left before copying any output into documentation.
 
 ### 7. Tear down
 
@@ -108,10 +108,10 @@ aws s3 rm s3://<BucketName> --recursive --profile usps-demo
 sam delete --stack-name legacy-data-pipeline --profile usps-demo
 ```
 
-`sam deploy` also creates a small stack named `aws-sam-cli-managed-default` that holds the uploaded code. If you use SAM for nothing else, empty its bucket and delete that stack in the CloudFormation console. Last, delete the IAM user's access key.
+`sam deploy` also creates a small stack named `aws-sam-cli-managed-default` that holds the uploaded code. If you use SAM for nothing else, empty its bucket and delete that stack in the CloudFormation console. Last, revoke or delete any temporary deployment credentials.
 
 ## Troubleshooting
 - **Invalid bucket name on `sam deploy`:** Make sure the stack name is 100% lowercase (e.g., `legacy-data-pipeline`).
-- **Reconciliation error (`RuntimeError`):** No file is written to `processed/`. Inspect CloudWatch Logs for the source key and re-run locally with `verify_migration.py` to isolate the failing row.
+- **Reconciliation error (`RuntimeError`):** No file is written to `processed/`. Inspect CloudWatch Logs for the `source_key`, download that specific incoming batch file locally, and replay it through `src.migration.migrate()` to isolate the mismatch (note: `verify_migration.py` exercises synthetic fixtures only).
 - **Rejected key (`ValueError`):** Trigger fired on a key outside `incoming/` or containing `..`. Verify the S3 notification prefix filter in `template.yaml`.
 - **`sam build` cannot find Python 3.12:** Run `uv python install 3.12`, open a new terminal, and check `python3.12 --version`.
